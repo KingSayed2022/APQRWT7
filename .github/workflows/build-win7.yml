@@ -1,0 +1,57 @@
+name: Build Windows 7 compatible app
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, x86]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip source
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem -Filter "APQRWT7*.zip" | Select-Object -First 1
+          Expand-Archive -Path $zip.FullName -DestinationPath src -Force
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.8"
+          architecture: ${{ matrix.arch }}
+      - name: Install packages
+        working-directory: src/APQRWT7
+        run: python -m pip install -r requirements.txt pyinstaller==5.13.2
+      - name: Run tests
+        working-directory: src/APQRWT7
+        run: python tests/test_core.py
+      - name: Build exe
+        working-directory: src/APQRWT7
+        run: pyinstaller --noconfirm --clean --windowed --name APQR_Base --icon assets/icon.ico --add-data "assets;assets" --exclude-module tkinter main.py
+      - name: Make portable zip
+        working-directory: src/APQRWT7
+        shell: pwsh
+        run: Compress-Archive -Path dist/APQR_Base -DestinationPath "APQR_Base_Win7_Portable_${{ matrix.arch }}.zip"
+      - name: Build installer
+        working-directory: src/APQRWT7
+        continue-on-error: true
+        run: |
+          choco install innosetup -y
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DArch=${{ matrix.arch }} installer.iss
+      - uses: actions/upload-artifact@v4
+        with:
+          name: APQR_Base_Win7_${{ matrix.arch }}
+          path: |
+            src/APQRWT7/APQR_Base_Win7_Portable_${{ matrix.arch }}.zip
+            src/APQRWT7/Output/*.exe
+          if-no-files-found: warn
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          files: |
+            src/APQRWT7/APQR_Base_Win7_Portable_${{ matrix.arch }}.zip
+            src/APQRWT7/Output/*.exe
